@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f2f4fb">
+<title>Pulso cripto — simulador</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f2f4fb;
+  --panel: #fff;
+  --ink: #17143a;
+  --muted: #55536e;
+  --line: #cfd2e8;
+  --ac: #4b32c3;
+  --good: #176b3a;
+  --bad: #a52e38;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14122b;
+    --panel: #1d1a3b;
+    --ink: #eceaff;
+    --muted: #c1beda;
+    --line: #37335e;
+    --ac: #a594ff;
+    --good: #83d6a0;
+    --bad: #ff9a9f;
+  }
+}
+* { box-sizing: border-box }
+body {
+  margin: 0 auto;
+  max-width: 720px;
+  padding: 18px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 Georgia, serif;
+}
+h1 { font-size: 1.5rem; line-height: 1.2; margin: 0 }
+h2 {
+  font-size: 1.08rem;
+  margin: 24px 0 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+p { margin: 10px 0 }
+.sub { color: var(--muted); margin-top: 6px }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px }
+select, button, input {
+  min-height: 42px;
+  font: inherit;
+  padding: 8px 12px;
+  border: 1px solid var(--ac);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--ink);
+}
+button { cursor: pointer }
+button:hover { background: var(--panel) }
+button:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 3px solid var(--ac);
+  outline-offset: 2px;
+}
+button:disabled { cursor: not-allowed; opacity: .65 }
+input { flex: 1; min-width: 150px }
+.panel {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+#msg { min-height: 1.5em; margin: 0 }
+#px {
+  font-size: clamp(2rem, 9vw, 2.8rem);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  margin-top: 8px;
+}
+.label { color: var(--muted); font-size: .9rem }
+canvas { width: 100%; height: 150px; display: block }
+#staff { height: auto }
+.fine { font-size: .9rem; color: var(--muted) }
+.warning { border-left: 4px solid var(--ac); padding-left: 12px }
+@media (max-width: 480px) {
+  body { padding: 14px }
+  .row > button { flex: 1 1 auto }
+  select { flex: 1 }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pulso cripto</h1>
+  <p class="sub">Precios en vivo y operaciones con dinero simulado.</p>
+</header>
+
+<section class="panel" aria-label="Mercado">
+  <div class="row">
+    <label for="sym">Moneda</label>
+    <select id="sym">
+      <option value="BTC">Bitcoin (BTC)</option>
+      <option value="ETH">Ethereum (ETH)</option>
+      <option value="NEAR">NEAR</option>
+      <option value="SOL">Solana (SOL)</option>
+      <option value="BNB">BNB</option>
+    </select>
+    <button id="mic" type="button">Hablar</button>
+    <button id="son" type="button">Activar sonido</button>
+    <button id="auto" type="button" aria-pressed="false">Activar automático</button>
+    <button id="stop" type="button">Detener</button>
+  </div>
+  <form class="row" id="f">
+    <label class="label" for="txt">Orden escrita</label>
+    <input id="txt" autocomplete="off" placeholder="compra 20 de NEAR">
+    <button type="submit">Enviar</button>
+  </form>
+  <p id="msg" role="status" aria-live="polite">Conectando con Binance…</p>
+  <div class="label" id="pxLabel">Precio de BTC</div>
+  <div id="px" aria-live="polite">—</div>
+  <canvas id="cv" width="640" height="150" aria-label="Gráfico de precio reciente">
+    Gráfico del precio reciente.
+  </canvas>
+  <p id="info" class="fine"></p>
+  <p id="ml" class="fine">Aprendiendo.</p>
+</section>
+
+<h2>Partitura viva</h2>
+<p class="fine">Nota llena: precio real, una cada 10 segundos. Nota hueca: estimación a 10 segundos, que puede fallar. Suena do (Bitcoin), mi (Ethereum) o sol (NEAR) cuando el modelo estima una subida.</p>
+<canvas id="staff" width="640" height="390" aria-label="Partitura estimada de Bitcoin, Ethereum y NEAR">
+  Partitura de precios y estimaciones.
+</canvas>
+
+<h2>Billetera simulada</h2>
+<div class="panel">
+  <p id="pf">Cargando cartera…</p>
+  <button id="day" type="button">Cerrar el día y reinvertir en NEAR</button>
+</div>
+
+<h2>Mejora automática</h2>
+<p id="opt" class="fine">Se revisa cada 5 minutos con datos históricos recientes.</p>
+
+<h2>Órdenes de voz y texto</h2>
+<p class="fine">Ejemplos: «compra 20», «compra 30 de NEAR», «vende», «vende NEAR», «confirmar», «cancelar» o «detener». Las órdenes requieren confirmación y caducan a los 15 segundos. Máximo 100 USDT por compra. El automático se apaga al alcanzar una pérdida cerrada de 50 USDT en el día.</p>
+<p class="warning"><strong>Simulador:</strong> no envía órdenes reales a Binance ni garantiza resultados. Los precios dependen de la conexión y la señal puede fallar; acertar la dirección no basta para cubrir comisiones.</p>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const FEE = .001;
+const COINS = ['BTC', 'ETH', 'NEAR', 'SOL', 'BNB'];
+const H = {}, seen = {}, last = {}, hold = {}, M = {}, up = {};
+const TRIO = { BTC: 523, ETH: 659, NEAR: 784 };
+let cash = 1000, bot = null, auto = false, pend = null, today = 0, th = 1;
+let ac = null, ws = null, secs = 0, loaded = false, loading = false, retryTimer = null;
+
+const say = text => { $('msg').textContent = text; };
+const cur = () => $('sym').value;
+const price = c => H[c]?.[H[c].length - 1];
+const fresh = c => Boolean(last[c] && Date.now() - last[c] <= 5000 && Number.isFinite(price(c)));
+
+function ema(a, n) {
+  const k = 2 / (n + 1);
+  let e = a[0];
+  for (const v of a) e = v * k + e * (1 - k);
+  return e;
+}
+function sigma(a) {
+  const r = a.slice(1).map((v, i) => v / a[i] - 1);
+  if (!r.length) return 0;
+  const m = r.reduce((s, v) => s + v, 0) / r.length;
+  return Math.sqrt(r.reduce((s, v) => s + (v - m) ** 2, 0) / r.length);
+}
+function signal(a, t) {
+  if (a.length < 61) return false;
+  const w = a.slice(-61), s = sigma(w);
+  return s > 0 && (w[60] / w[50] - 1) / (s * Math.sqrt(10)) > t && ema(w, 5) > ema(w, 20);
+}
+function test(a, t) {
+  let net = 0, n = 0;
+  for (let i = 60; i < a.length - 10; i++) {
+    if (!signal(a.slice(i - 60, i + 1), t)) continue;
+    net += a[i + 10] / a[i] * (1 - FEE) ** 2 - 1;
+    n++;
+    i += 9;
+  }
+  return { net, n };
+}
+function feats(a) {
+  const n = a.length - 1, s = sigma(a.slice(-61)) || 1e-9;
+  return [1, ...[1, 3, 10, 30].map(h =>
+    Math.max(-3, Math.min(3, (a[n] / a[n - h] - 1) / (s * Math.sqrt(h))))
+  )];
+}
+function learn(c, a) {
+  const m = M[c] || (M[c] = { w: [0, 0, 0, 0, 0], q: [], ok: 0, n: 0, p: .5 });
+  const now = a[a.length - 1];
+  if (m.q.length === 10) {
+    const o = m.q.shift();
+    if (now !== o.price) {
+      const y = now > o.price ? 1 : 0;
+      const p = 1 / (1 + Math.exp(-o.x.reduce((t, v, i) => t + v * m.w[i], 0)));
+      if ((o.p > .5) === (y === 1)) m.ok++;
+      m.n++;
+      m.w = m.w.map((w, i) => w + .02 * ((y - p) * o.x[i] - .001 * w));
+    }
+  }
+  const x = feats(a);
+  m.p = 1 / (1 + Math.exp(-x.reduce((t, v, i) => t + v * m.w[i], 0)));
+  m.q.push({ x, price: now, p: m.p });
+}
+function staff() {
+  const x = $('staff').getContext('2d');
+  if (!x) return;
+  const ink = getComputedStyle(document.body).color;
+  x.clearRect(0, 0, 640, 390);
+  x.strokeStyle = x.fillStyle = ink;
+  x.lineWidth = 1.5;
+  Object.keys(TRIO).forEach((c, r) => {
+    const a = H[c], m = M[c];
+    if (!a || !m) return;
+    const top = r * 130;
+    const rpm = Math.round(Math.min(180, 50 + sigma(a.slice(-61)) * 400000));
+    x.font = '20px Georgia';
+    x.fillText(`${c}: ${rpm} pulsos/min, acierto ${m.n ? Math.round(m.ok / m.n * 100) : 0} %`, 4, top + 22);
+    for (let i = 0; i < 5; i++) {
+      x.beginPath();
+      x.moveTo(0, top + 48 + i * 14);
+      x.lineTo(640, top + 48 + i * 14);
+      x.stroke();
+    }
+    x.font = '72px serif';
+    x.fillText('𝄞', 6, top + 100);
+    const n = [];
+    for (let i = 7; i >= 0; i--) n.push(a[a.length - 1 - i * 10]);
+    const lo = Math.min(...n), hi = Math.max(...n);
+    const y = v => top + 104 - (v - lo) / (hi - lo || 1) * 56;
+    const note = (px, py, full) => {
+      x.beginPath();
+      x.ellipse(px, py, 10, 7, -.3, 0, 7);
+      if (full) x.fill(); else x.stroke();
+      x.beginPath();
+      x.moveTo(px + 9, py);
+      x.lineTo(px + 9, py - 36);
+      x.stroke();
+    };
+    n.forEach((v, i) => note(95 + i * 58, y(v), true));
+    const d = m.p > .55 ? -14 : m.p < .45 ? 14 : 0;
+    note(590, Math.max(top + 40, Math.min(top + 112, y(n[7]) + d)), false);
+  });
+}
+function improve() {
+  const a = H[cur()];
+  if (!a || a.length < 600) return;
+  const cut = Math.floor(a.length * .7);
+  const train = a.slice(0, cut), check = a.slice(cut - 60);
+  const best = [.5, 1, 1.5, 2, 2.5]
+    .map(t => ({ t, ...test(train, t) }))
+    .filter(x => x.n > 2)
+    .sort((x, y) => y.net - x.net)[0];
+  if (!best) return;
+  const candidate = test(check, best.t), current = test(check, th);
+  const ok = candidate.n > 2 && candidate.net > current.net && candidate.net > 0;
+  if (ok) th = best.t;
+  $('opt').textContent = `Exigencia de la señal: ${th}. ${ok
+    ? 'Se adoptó un ajuste que ganó en datos no usados para elegirlo.'
+    : 'Sin ajuste nuevo: ninguno demostró ser mejor y rentable.'}`;
+}
+function tone(f, t = 0, d = .25, v = .06) {
+  if (!ac || ac.state !== 'running') return;
+  const o = ac.createOscillator(), g = ac.createGain(), s = ac.currentTime + t;
+  o.frequency.value = f;
+  g.gain.setValueAtTime(v, s);
+  g.gain.exponentialRampToValueAtTime(.001, s + d);
+  o.connect(g).connect(ac.destination);
+  o.start(s);
+  o.stop(s + d);
+}
+function audio() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) {
+    say('Este navegador no admite sonido. Puedes seguir usando el simulador.');
+    return false;
+  }
+  if (!ac) ac = new AudioContextClass();
+  if (ac.state === 'suspended') {
+    ac.resume().catch(() => say('No se pudo activar el sonido.'));
+  }
+  return true;
+}
+function buy(c, usdt) {
+  if (!fresh(c)) {
+    say('Sin precio actual. No se compró.');
+    return false;
+  }
+  if (!(Number.isFinite(usdt) && usdt > 0 && usdt <= 100 && usdt <= cash)) {
+    say('Monto no válido o saldo insuficiente.');
+    return false;
+  }
+  const h = hold[c] || (hold[c] = { q: 0, cost: 0 });
+  h.q += usdt * (1 - FEE) / price(c);
+  h.cost += usdt;
+  cash -= usdt;
+  say(`Comprado: ${usdt.toFixed(2)} USDT de ${c}.`);
+  tone(660, 0, .4);
+  show();
+  return true;
+}
+function close(c, q, cost) {
+  const got = q * price(c) * (1 - FEE), result = got - cost;
+  cash += got;
+  today += result;
+  say(`Vendido ${c}: ${result >= 0 ? '+' : ''}${result.toFixed(3)} USDT.`);
+  tone(result > 0 ? 880 : 165, 0, .5);
+  if (today <= -50 && auto) {
+    setAuto(false);
+    say('Automático apagado por el límite de pérdida del día.');
+  }
+  show();
+}
+function setAuto(value) {
+  auto = Boolean(value) && today > -50;
+  $('auto').textContent = auto ? 'Pausar automático' : 'Activar automático';
+  $('auto').setAttribute('aria-pressed', String(auto));
+}
+function sell(c) {
+  if (!fresh(c)) return say('Sin precio actual. No se vendió.');
+  const h = hold[c], b = bot && bot.c === c ? bot : null;
+  const q = (h ? h.q : 0) + (b ? b.q : 0);
+  const cost = (h ? h.cost : 0) + (b ? b.cost : 0);
+  if (!q) return say(`No tienes ${c}.`);
+  delete hold[c];
+  if (b) bot = null;
+  close(c, q, cost);
+}
+function order(text) {
+  const t = text.trim().toLowerCase();
+  if (/deten|para todo/.test(t)) {
+    setAuto(false);
+    pend = null;
+    return say(bot
+      ? 'Automático detenido. La operación abierta se cerrará al completar su plazo.'
+      : 'Automático detenido. Las monedas siguen en tu billetera.');
+  }
+  if (/cancel/.test(t)) {
+    pend = null;
+    return say('Orden cancelada.');
+  }
+  if (/confirm/.test(t)) {
+    if (!pend || Date.now() > pend.until) {
+      pend = null;
+      return say('No hay una orden vigente.');
+    }
+    const p = pend;
+    pend = null;
+    return p.buy ? buy(p.c, p.n) : sell(p.c);
+  }
+  const isBuy = /compr/.test(t);
+  if (!isBuy && !/vend/.test(t)) return say(`No entendí: ${t}`);
+  const c = /near|nir\b|ni[ae]r/.test(t) ? 'NEAR'
+    : /bitcoin|btc/.test(t) ? 'BTC'
+    : /ether|eth/.test(t) ? 'ETH'
+    : /solana|sol\b/.test(t) ? 'SOL'
+    : /bnb/.test(t) ? 'BNB' : cur();
+  const match = t.match(/\d+(?:[.,]\d+)?/);
+  const n = match ? Number(match[0].replace(',', '.')) : NaN;
+  if (isBuy && !Number.isFinite(n)) return say('Di el monto en números, por ejemplo: compra 20.');
+  pend = { buy: isBuy, c, n, until: Date.now() + 15000 };
+  say(isBuy
+    ? `¿Comprar ${n} USDT de ${c}? Di «confirmar».`
+    : `¿Vender todo tu ${c}? Di «confirmar».`);
+}
+function show() {
+  const c = cur(), current = price(c);
+  $('pxLabel').textContent = `Precio de ${c}`;
+  if (Number.isFinite(current)) {
+    $('px').textContent = current.toLocaleString('es', { maximumFractionDigits: 4 }) + ' USDT';
+  }
+  const a = H[c]?.slice(-120);
+  const canvas = $('cv'), x = canvas.getContext('2d');
+  if (a?.length && x) {
+    const lo = Math.min(...a), hi = Math.max(...a);
+    x.clearRect(0, 0, canvas.width, canvas.height);
+    x.beginPath();
+    x.lineWidth = 2.5;
+    x.strokeStyle = getComputedStyle(document.body).getPropertyValue('--ac');
+    a.forEach((v, i) => {
+      const px = a.length === 1 ? 0 : i / (a.length - 1) * canvas.width;
+      const py = canvas.height - 10 - (v - lo) / (hi - lo || 1) * (canvas.height - 20);
+      if (i === 0) x.moveTo(px, py); else x.lineTo(px, py);
+    });
+    x.stroke();
+  } else if (x) {
+    x.clearRect(0, 0, canvas.width, canvas.height);
+  }
+  let value = cash;
+  const positions = [];
+  for (const k of COINS) {
+    const h = hold[k], q = h ? h.q : 0;
+    const botQ = bot && bot.c === k ? bot.q : 0;
+    const totalQ = q + botQ;
+    if (totalQ > 0) {
+      if (Number.isFinite(price(k))) value += totalQ * price(k) * (1 - FEE);
+      positions.push(`${totalQ.toFixed(6)} ${k}${botQ ? ' (incluye automático)' : ''}`);
+    }
+  }
+  $('pf').textContent = `Valor estimado: ${value.toFixed(2)} USDT (incluye comisión de venta). Efectivo: ${cash.toFixed(2)} USDT. Resultado cerrado del día: ${today.toFixed(3)} USDT. Posiciones: ${positions.join(', ') || 'ninguna'}.`;
+}
+function tick(c) {
+  learn(c, H[c].slice(-61));
+  if (TRIO[c]) {
+    const rising = M[c].p > .55;
+    if (rising && !up[c]) tone(TRIO[c], 0, .7, .08);
+    up[c] = rising;
+    staff();
+  }
+  if (bot && bot.c === c && ++bot.age >= 10) {
+    const b = bot;
+    bot = null;
+    close(c, b.q, b.cost);
+  }
+  if (c !== cur()) return;
+  const a = H[c], s = signal(a, th), vol = sigma(a.slice(-61));
+  if (auto && !bot && s && M[c].p > .55 && cash >= 20) {
+    bot = { c, q: 20 * (1 - FEE) / price(c), cost: 20, age: 0 };
+    cash -= 20;
+    say(`Automático compró 20 USDT de ${c}.`);
+  }
+  tone(60, .25, .12, Math.min(.15, .02 + vol * 400));
+  $('info').textContent = `${s ? 'Impulso alcista.' : 'Sin señal.'} Pulso: ${Math.round(Math.min(180, 50 + vol * 400000))} por minuto.`;
+  if (++secs % 300 === 0) improve();
+  const m = M[c];
+  $('ml').textContent = m.n
+    ? `Aprendizaje: acertó la dirección en ${Math.round(m.ok / m.n * 100)} % de ${m.n} pruebas a 10 segundos (una moneda al aire ronda el 50 %). Acertar la dirección no basta para cubrir comisiones.`
+    : 'Aprendiendo.';
+  show();
+}
+function scheduleReconnect(delay, needsHistory = false) {
+  if (retryTimer) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (needsHistory && !loaded) start();
+    else connect();
+  }, delay);
+}
+function connect() {
+  if (ws || !loaded) return;
+  try {
+    const streams = COINS.map(c => c.toLowerCase() + 'usdt@kline_1s').join('/');
+    const socket = new WebSocket('wss://data-stream.binance.vision/stream?streams=' + streams);
+    ws = socket;
+    socket.onopen = () => {
+      if (ws === socket) say('En vivo. Escribe o di una orden.');
+    };
+    socket.onmessage = event => {
+      try {
+        const d = JSON.parse(event.data).data;
+        const k = d?.k, c = d?.s?.replace('USDT', '');
+        if (!k?.x || !H[c] || k.t <= seen[c]) return;
+        const closePrice = Number(k.c);
+        if (!Number.isFinite(closePrice) || closePrice <= 0) return;
+        seen[c] = k.t;
+        last[c] = Date.now();
+        H[c].push(closePrice);
+        if (H[c].length > 1000) H[c].shift();
+        tick(c);
+      } catch {
+        say('Se recibió un dato de mercado no válido. Esperando el siguiente.');
+      }
+    };
+    socket.onerror = () => socket.close();
+    socket.onclose = () => {
+      if (ws !== socket) return;
+      ws = null;
+      say('Conexión perdida. Reintentando…');
+      scheduleReconnect(3000);
+    };
+  } catch {
+    ws = null;
+    say('No se pudo abrir la conexión. Reintentando…');
+    scheduleReconnect(3000);
+  }
+}
+async function start() {
+  if (loading || loaded) return;
+  loading = true;
+  try {
+    await Promise.all(COINS.map(async c => {
+      const response = await fetch(
+        `https://data-api.binance.vision/api/v3/klines?symbol=${c}USDT&interval=1s&limit=1000`
+      );
+      if (!response.ok) throw new Error(`No se pudo cargar ${c}: HTTP ${response.status}`);
+      const candles = await response.json();
+      if (!Array.isArray(candles) || candles.length < 61) {
+        throw new Error(`Historial insuficiente para ${c}`);
+      }
+      const prices = candles.map(row => Number(row[4]));
+      if (prices.some(v => !Number.isFinite(v) || v <= 0)) {
+        throw new Error(`Precio no válido en el historial de ${c}`);
+      }
+      H[c] = prices;
+      seen[c] = candles[candles.length - 1][0];
+      M[c] = { w: [0, 0, 0, 0, 0], q: [], ok: 0, n: 0, p: .5 };
+      for (let i = 61; i <= prices.length; i++) learn(c, prices.slice(i - 61, i));
+    }));
+    loaded = true;
+    show();
+    staff();
+    connect();
+  } catch (error) {
+    say(`Sin conexión con Binance: ${error.message}. Reintentando…`);
+    scheduleReconnect(5000, true);
+  } finally {
+    loading = false;
+  }
+}
+function closeDay() {
+  setAuto(false);
+  if (bot) return say('Espera a que se cierre la operación automática antes de cerrar el día.');
+  if (today <= 0) {
+    today = 0;
+    show();
+    return say('Día cerrado. Sin ganancia neta: no se compra NEAR.');
+  }
+  const amount = Math.min(today * .5, 100, cash);
+  if (buy('NEAR', amount)) {
+    today = 0;
+    show();
+    say(`Día cerrado. Se reinvirtió ${amount.toFixed(2)} USDT en NEAR.`);
+  }
+}
+
+$('mic').onclick = () => {
+  audio();
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) return say('Este navegador no reconoce voz. Escribe la orden.');
+  const recognition = new Recognition();
+  recognition.lang = 'es-ES';
+  recognition.onresult = event => order(event.results[0][0].transcript);
+  recognition.onerror = () => say('No se pudo usar el micrófono. Escribe la orden.');
+  recognition.start();
+  say('Escuchando…');
+};
+$('f').onsubmit = event => {
+  event.preventDefault();
+  audio();
+  order($('txt').value);
+  $('txt').value = '';
+};
+$('auto').onclick = () => {
+  audio();
+  if (!auto && today <= -50) return say('Límite de pérdida alcanzado. Cierra el día para reiniciarlo.');
+  setAuto(!auto);
+  say(auto ? 'Automático activado.' : 'Automático pausado.');
+};
+$('son').onclick = () => {
+  if (!audio()) return;
+  tone(523, 0, .4);
+  $('son').textContent = 'Sonido activo';
+};
+$('stop').onclick = () => order('detener');
+$('sym').onchange = show;
+$('day').onclick = closeDay;
+window.addEventListener('online', () => {
+  if (!loaded) start();
+  else if (!ws) connect();
+});
+show();
+start();
+</script>
+</body>
+</html>
